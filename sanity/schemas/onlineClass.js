@@ -156,7 +156,10 @@ const onlineClass = defineType({
         filter: ({ document }) => {
           const platformId = document?.platform?._ref;
           return platformId
-            ? { filter: 'isActive == true && platform._ref == $platformId', params: { platformId } }
+            ? {
+              filter: 'isActive == true && (platform._ref == $platformId || count(platforms[_ref == $platformId]) > 0)',
+              params: { platformId }
+            }
             : { filter: 'isActive == true' };
         }
       },

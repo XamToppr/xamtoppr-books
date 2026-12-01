@@ -5,6 +5,7 @@ dist-ssr/
 .env
 .env.*
 !.env.example
+xamtoppr-sanity-backup.tar.gz
 *.py[cod]
 *.class
 npm-debug.log*

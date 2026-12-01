@@ -76,7 +76,7 @@ export const videoCourseLesson = defineType({
             .filter(Boolean);
           return platformIds?.length
             ? {
-              filter: 'isActive == true && platform._ref in $platformIds',
+              filter: 'isActive == true && (platform._ref in $platformIds || count(platforms[_ref in $platformIds]) > 0)',
               params: { platformIds }
             }
             : { filter: 'isActive == true' };
@@ -602,7 +602,7 @@ const videoCoursePack = defineType({
                 .filter(Boolean);
               return platformIds?.length
                 ? {
-                  filter: 'isActive == true && platform._ref in $platformIds',
+                  filter: 'isActive == true && (platform._ref in $platformIds || count(platforms[_ref in $platformIds]) > 0)',
                   params: { platformIds }
                 }
                 : { filter: 'isActive == true' };

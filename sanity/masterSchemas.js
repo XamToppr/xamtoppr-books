@@ -1,6 +1,6 @@
-import { defineField, defineType } from 'sanity';
+import { defineArrayMember, defineField, defineType } from 'sanity';
 
-const createMasterType = ({ name, title, parent }) => defineType({
+const createMasterType = ({ name, title, parent, legacyParent }) => defineType({
   name,
   title,
   type: 'document',
@@ -22,9 +22,25 @@ const createMasterType = ({ name, title, parent }) => defineType({
       defineField({
         name: parent.field,
         title: parent.title,
+        type: parent.multiple ? 'array' : 'reference',
+        ...(parent.multiple
+          ? {
+            of: [defineArrayMember({ type: 'reference', to: [{ type: parent.type }] })],
+            validation: (Rule) => Rule.required().min(1)
+          }
+          : {
+            to: [{ type: parent.type }],
+            validation: (Rule) => Rule.required()
+          })
+      })
+    ] : []),
+    ...(legacyParent ? [
+      defineField({
+        name: legacyParent.field,
+        title: legacyParent.title,
         type: 'reference',
-        to: [{ type: parent.type }],
-        validation: (Rule) => Rule.required()
+        to: [{ type: legacyParent.type }],
+        hidden: true
       })
     ] : []),
     defineField({
@@ -63,7 +79,8 @@ export const masterTypes = [
   createMasterType({
     name: 'subject',
     title: 'Subject',
-    parent: { field: 'platform', title: 'Platform', type: 'platform' }
+    parent: { field: 'platforms', title: 'Platforms', type: 'platform', multiple: true },
+    legacyParent: { field: 'platform', title: 'Legacy Platform', type: 'platform' }
   }),
   createMasterType({
     name: 'module',

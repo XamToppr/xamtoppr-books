@@ -763,7 +763,10 @@ const book = defineType({
             ?.map((platform) => platform?._ref)
             .filter(Boolean);
           return platformIds?.length
-            ? { filter: 'isActive == true && platform._ref in $platformIds', params: { platformIds } }
+            ? {
+              filter: 'isActive == true && (platform._ref in $platformIds || count(platforms[_ref in $platformIds]) > 0)',
+              params: { platformIds }
+            }
             : { filter: 'isActive == true' };
         }
       }
