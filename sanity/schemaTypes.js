@@ -844,12 +844,27 @@ const book = defineType({
       description: 'Recommended Dimensions: 600x850 px (Portrait) or 1200x630 px (Landscape Banner). WebP / PNG / JPG under 2MB.'
     }),
     defineField({
+      name: 'coverImageR2Url',
+      title: 'Cover Image R2 URL',
+      type: 'url',
+      group: 'media',
+      description: 'Optional Cloudflare R2 URL. When set, the storefront prefers it over the Sanity image.'
+    }),
+    defineField({
       name: 'samplePages',
       title: '3D Flipbook Sample Pages',
       type: 'array',
       group: 'media',
       of: [defineArrayMember({ type: 'image', options: { hotspot: true } })],
       description: 'Upload images in the order they should appear in the sample flipbook.'
+    }),
+    defineField({
+      name: 'samplePagesR2Urls',
+      title: 'Sample Pages R2 URLs',
+      type: 'array',
+      group: 'media',
+      of: [defineArrayMember({ type: 'url' })],
+      description: 'Optional Cloudflare R2 URLs in the same order as Sample Pages. Populate the complete list to prefer R2.'
     }),
     defineField({
       name: 'sampleFlipbookUrl',
@@ -865,12 +880,26 @@ const book = defineType({
       options: { accept: '.pdf,application/pdf' }
     }),
     defineField({
+      name: 'samplePdfR2Url',
+      title: 'Sample PDF R2 URL',
+      type: 'url',
+      group: 'media',
+      description: 'Optional Cloudflare R2 URL. When set, the storefront prefers it over the Sanity file.'
+    }),
+    defineField({
       name: 'fullPdfFile',
       title: 'Original Full Book PDF (Paid Only)',
       description: 'Upload the complete original book PDF here. Only unlocked for students who purchase.',
       type: 'file',
       group: 'media',
       options: { accept: '.pdf' }
+    }),
+    defineField({
+      name: 'fullPdfR2Url',
+      title: 'Full PDF R2 URL',
+      type: 'url',
+      group: 'media',
+      description: 'Optional Cloudflare R2 URL. When set, the storefront prefers it over the Sanity file.'
     }),
     defineField({
       name: 'pdfUrl',

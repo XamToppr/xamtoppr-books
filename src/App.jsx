@@ -500,7 +500,7 @@ function BookStoreApp() {
               coverAccent: 'text-amber-400',
               coverImage: getHighDefinitionSanityImageUrl(book.coverImageUrl),
               samplePdfUrl: book.samplePdfUrl || '',
-              pdfUrl: isFree ? book.pdfUrl || book.samplePdfUrl || '' : '',
+              pdfUrl: isFree ? book.fullPdfUrl || book.pdfUrl || book.samplePdfUrl || '' : '',
               samplePages: Array.isArray(book.samplePages)
                 ? book.samplePages.filter(Boolean).map(getHighDefinitionSanityImageUrl)
                 : [],

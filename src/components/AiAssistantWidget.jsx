@@ -25,7 +25,7 @@ const ASSISTANT_BOOKS_QUERY = `*[_type == "book"] | order(_createdAt desc) {
   "masterSubject": subjectRef->{name, "slug": slug.current},
   "module": moduleRef->{name, "slug": slug.current},
   "topic": topicRef->{name, "slug": slug.current},
-  "coverImageUrl": coverImage.asset->url,
+  "coverImageUrl": select(defined(coverImageR2Url) && coverImageR2Url != "" => coverImageR2Url, coverImage.asset->url),
   mrp,
   offerPrice
 }`;

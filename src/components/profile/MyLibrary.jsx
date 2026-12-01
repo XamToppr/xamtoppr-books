@@ -197,7 +197,7 @@ export default function MyLibrary() {
                 ? getCourseValidity(item.expiresAt, currentTime)
                 : null;
               const courseIsExpired = validity?.isExpired || false;
-              const fullPdfUrl = item.fullPdfFile?.asset?.url || item.pdfUrl || '';
+              const fullPdfUrl = item.fullPdfUrl || item.fullPdfFile?.asset?.url || item.pdfUrl || '';
               return (
               <article key={`${item.itemType}-${item.id}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 {item.coverImage ? (

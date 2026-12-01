@@ -637,7 +637,7 @@ export async function verifyRazorpayPayment({ body, authorization, env }) {
       .filter((item) => item.productType === 'book')
       .map((item) => item.productId);
     const books = await sanity.fetch(
-      '*[_type == "book" && _id in $bookIds]{_id, "pdfUrl": coalesce(fullPdfFile.asset->url, pdfUrl)}',
+      '*[_type == "book" && _id in $bookIds]{_id, "pdfUrl": select(defined(fullPdfR2Url) && fullPdfR2Url != "" => fullPdfR2Url, coalesce(fullPdfFile.asset->url, pdfUrl))}',
       { bookIds: purchasedBookIds }
     );
     const pdfUrlsByBookId = new Map(books.map((book) => [book._id, book.pdfUrl || null]));

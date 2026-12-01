@@ -337,7 +337,7 @@ export default function BookDetailPage() {
         _id,
         title,
         "slug": slug.current,
-        "coverImage": coverImage.asset->url,
+        "coverImage": select(defined(coverImageR2Url) && coverImageR2Url != "" => coverImageR2Url, coverImage.asset->url),
         "price": offerPrice,
         "mrp": mrp
       }`,
@@ -371,7 +371,7 @@ export default function BookDetailPage() {
   const originalPrice = Number(book?.price) || 0;
   const finalPrice = coupon?.finalAmount ?? price;
   const alreadyPurchased = Boolean(book && hasPurchasedBook(userProfile, book));
-  const fullPdfUrl = book?.fullPdfFile?.asset?.url || book?.pdfUrl || '';
+  const fullPdfUrl = book?.fullPdfUrl || book?.fullPdfFile?.asset?.url || book?.pdfUrl || '';
   const coverImageUrl = getHighDefinitionImageUrl(book?.coverImage);
   const category = useMemo(() => {
     const categories = Array.isArray(book?.examCategory) ? book.examCategory : [];

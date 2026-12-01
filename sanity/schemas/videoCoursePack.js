@@ -518,6 +518,13 @@ const videoCoursePack = defineType({
       options: { hotspot: true }
     }),
     defineField({
+      name: 'thumbnailR2Url',
+      title: 'Thumbnail R2 URL',
+      type: 'url',
+      group: 'details',
+      description: 'Optional Cloudflare R2 URL. When set, course pages prefer it over the Sanity image.'
+    }),
+    defineField({
       name: 'shortDescription',
       title: 'Short Description',
       type: 'text',

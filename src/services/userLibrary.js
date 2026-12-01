@@ -55,8 +55,9 @@ export async function fetchUserLibrary(user) {
         `*[_type == "book" && _id in $ids] {
           _id,
           title,
-          "coverImageUrl": coverImage.asset->url,
-          "samplePdfUrl": samplePdfFile.asset->url,
+          "coverImageUrl": select(defined(coverImageR2Url) && coverImageR2Url != "" => coverImageR2Url, coverImage.asset->url),
+          "samplePdfUrl": select(defined(samplePdfR2Url) && samplePdfR2Url != "" => samplePdfR2Url, samplePdfFile.asset->url),
+          "fullPdfUrl": select(defined(fullPdfR2Url) && fullPdfR2Url != "" => fullPdfR2Url, fullPdfFile.asset->url),
           pdfUrl,
           fullPdfFile {
             asset-> {
@@ -75,7 +76,7 @@ export async function fetchUserLibrary(user) {
           "slug": slug.current,
           duration,
           packType,
-          "thumbnailUrl": thumbnail.asset->url
+          "thumbnailUrl": select(defined(thumbnailR2Url) && thumbnailR2Url != "" => thumbnailR2Url, thumbnail.asset->url)
         }`,
         { ids: courseIds }
       )
@@ -96,6 +97,7 @@ export async function fetchUserLibrary(user) {
       id: bookId,
       title: catalogBook.title || entry.title || entry.bookTitle || 'Purchased book',
       coverImage: catalogBook.coverImageUrl || entry.coverImage || '',
+      fullPdfUrl: catalogBook.fullPdfUrl || catalogBook.fullPdfFile?.asset?.url || catalogBook.pdfUrl || '',
       fullPdfFile: catalogBook.fullPdfFile || null,
       pdfUrl: catalogBook.pdfUrl || '',
       samplePdfUrl: catalogBook.samplePdfUrl || '',
