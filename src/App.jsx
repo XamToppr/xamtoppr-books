@@ -256,6 +256,47 @@ const normalizeBookBadge = (value) => {
   return /^(free|free sample)$/i.test(badge) ? 'Free' : badge;
 };
 
+const normalizeFilterValue = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+const getTextValues = (value) => (
+  (Array.isArray(value) ? value : [value])
+    .filter((item) => typeof item === 'string' && item.trim())
+);
+
+const matchesExamCategory = (book, category) => {
+  if (category === 'All Exams') return true;
+
+  const normalizedCategory = normalizeFilterValue(category);
+  const values = [
+    ...(book.examCategoryValues || []),
+    ...(book.tracks || []).map((track) => track?.name),
+    ...(book.platforms || []).map((platform) => platform?.name)
+  ].map(normalizeFilterValue).filter(Boolean);
+
+  if (normalizedCategory === 'state exams') {
+    return values.some((value) => value.includes(normalizedCategory));
+  }
+
+  return values.some((value) => value === 'all exams' || value.includes(normalizedCategory));
+};
+
+const isVisualNotesBook = (book) => (
+  normalizeFilterValue(book.badge).includes('note')
+  || normalizeFilterValue(book.title).includes('note')
+  || (book.examCategoryValues || []).some((value) => normalizeFilterValue(value).includes('note'))
+  || (book.samplePages || []).length > 0
+);
+
+const isPopularBook = (book) => (
+  ['popular', 'bestseller', 'bestsellers', 'most downloaded', 'trending']
+    .some((badge) => normalizeFilterValue(book.badge).includes(badge))
+);
+
+const isNew2026Edition = (book) => (
+  normalizeFilterValue(book.badge).includes('new 2026')
+  || /\b2026(?:[-–/]\d{2,4})?\b/i.test(book.title || '')
+);
+
 const BOOK_BADGE_SECTIONS = [
   { id: 'free', title: 'FREE BOOKS', path: '/books/free', badges: ['free'] },
   { id: 'new-launch', title: 'NEW LAUNCH', path: '/books/new-launch', badges: ['new launch'] },
@@ -482,6 +523,10 @@ function BookStoreApp() {
               examCategory: Array.isArray(book.examCategory)
                 ? book.examCategory.join(' / ') || 'All Competitive Exams'
                 : book.examCategory || 'All Competitive Exams',
+              examCategoryValues: [
+                ...getTextValues(book.exam),
+                ...getTextValues(book.examCategory)
+              ],
               subject: book.subject || 'General Studies',
               tracks: Array.isArray(book.tracks) ? book.tracks : [],
               platforms: Array.isArray(book.platforms) ? book.platforms : [],
@@ -1170,16 +1215,8 @@ function BookStoreApp() {
 
       if (selectedExam !== 'All Exams') {
         if (selectedExam === 'NOTES') {
-          const isNote = 
-            book.badge.toUpperCase().includes('NOTES') || 
-            book.title.toUpperCase().includes('NOTES') || 
-            book.examCategory.toUpperCase().includes('NOTES') ||
-            book.samplePages.length > 0;
-          if (!isNote) return false;
-        } else {
-          if (selectedExam === 'State Exams' && !book.exam.includes('State Exams')) return false;
-          if (selectedExam !== 'State Exams' && !book.exam.includes(selectedExam) && book.exam !== 'All Exams') return false;
-        }
+          if (!isVisualNotesBook(book)) return false;
+        } else if (!matchesExamCategory(book, selectedExam)) return false;
       }
 
       if (selectedTrack && !book.tracks.some((track) => track?.name === selectedTrack)) return false;
@@ -1198,11 +1235,12 @@ function BookStoreApp() {
         if (book.masterSubject?.name !== selectedSubject && book.subject !== selectedSubject) return false;
       }
 
-      if (quickFilterBadge === 'FREE' && !book.isFree) return false;
-      if (quickFilterBadge === 'POPULAR' && !['POPULAR', 'BESTSELLER', 'MOST DOWNLOADED'].includes(book.badge)) return false;
-      if (quickFilterBadge === 'TOPPER' && !book.badge.toUpperCase().includes('TOPPER')) return false;
-      if (quickFilterBadge === 'NOTES' && !(book.badge.toUpperCase().includes('NOTES') || book.samplePages.length > 0)) return false;
-      if (quickFilterBadge === 'NEW' && book.badge !== 'NEW 2026') return false;
+      if (quickFilterBadge === 'FREE' && !book.isFree && normalizeFilterValue(book.badge) !== 'free') return false;
+      if (quickFilterBadge === 'POPULAR' && !isPopularBook(book)) return false;
+      if (quickFilterBadge === 'TOPPER'
+        && !normalizeFilterValue(`${book.badge} ${book.title}`).includes('topper')) return false;
+      if (quickFilterBadge === 'NOTES' && !isVisualNotesBook(book)) return false;
+      if (quickFilterBadge === 'NEW' && !isNew2026Edition(book)) return false;
 
       return true;
     }).sort((a, b) => {
@@ -1246,7 +1284,7 @@ function BookStoreApp() {
   ), [bookGridColumns, filteredBooks, isFullBookListRoute]);
   const catalogSections = useMemo(() => {
     const booksForBadgeSection = (section, books) => books.filter((book) => (
-      section.badges.includes((book.catalogBadge || '').trim().toLowerCase())
+      section.badges.includes(normalizeFilterValue(book.catalogBadge))
     ));
 
     if (badgeCategoryPage) {
@@ -2117,7 +2155,7 @@ function BookStoreApp() {
                 const isSaved = savedBooks.includes(book.id);
                 const isPaid = !book.isFree;
                 const alreadyPurchased = hasBookAlreadyBeenPurchased(userProfile, book);
-                const isVisualNote = book.badge.toUpperCase().includes('NOTE') || book.samplePages.length > 0;
+                const isVisualNote = isVisualNotesBook(book);
 
                 return (
                   <div
