@@ -192,6 +192,22 @@ const getVideoPlayer = (videoUrl) => {
   if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') return null;
 
   const hostname = parsedUrl.hostname.toLowerCase();
+  if (hostname === 'hlsplayer.net') {
+    const streamUrl = parsedUrl.searchParams.get('src');
+    let parsedStreamUrl;
+    try {
+      parsedStreamUrl = new URL(streamUrl);
+    } catch {
+      return null;
+    }
+    if (
+      parsedUrl.protocol !== 'https:'
+      || !['/embed', '/embed/'].includes(parsedUrl.pathname)
+      || !['hls', 'dash'].includes(parsedUrl.searchParams.get('type')?.toLowerCase())
+      || parsedStreamUrl.protocol !== 'https:'
+    ) return null;
+    return { type: 'hlsEmbed', src: parsedUrl.href };
+  }
   if (hostname === 'youtu.be') {
     const videoId = parsedUrl.pathname.split('/').filter(Boolean)[0] || '';
     return /^[A-Za-z0-9_-]{11}$/.test(videoId)
@@ -299,6 +315,19 @@ function VideoPlayer({ video, onWatch }) {
   }, []);
 
   useEffect(() => () => flushWatch(), [flushWatch]);
+
+  if (player?.type === 'hlsEmbed') {
+    return (
+      <iframe
+        title={video.title}
+        src={player.src}
+        className={`${aspectClass} w-full bg-black`}
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+    );
+  }
 
   if (player?.type === 'embed') {
     const youtubeId = player.src.match(/youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]{11})/)?.[1];
