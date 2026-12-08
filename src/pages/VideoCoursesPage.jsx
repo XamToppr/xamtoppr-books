@@ -779,16 +779,22 @@ function VideoCoursesPage({
       .map((video) => [video.subjectId, { id: video.subjectId, name: video.subject }])
   ]).values()];
   const subjectVideos = detailVideos.filter((video) => video.subjectId === selectedSubjectId);
-  const unmappedSubjectVideos = subjectVideos.filter((video) => !video.moduleId || !video.topicId);
+  const unmappedSubjectVideos = subjectVideos.filter((video) => !video.moduleId);
   const detailModules = [...new Map(subjectVideos
-    .filter((video) => video.moduleId && video.topicId)
+    .filter((video) => video.moduleId)
     .map((video) => [video.moduleId, { id: video.moduleId, name: video.module }])).values()];
-  const moduleVideos = subjectVideos.filter((video) => (
-    video.moduleId === selectedModuleId && video.topicId
-  ));
-  const detailTopics = [...new Map(moduleVideos
-    .filter((video) => video.topicId)
-    .map((video) => [video.topicId, { id: video.topicId, name: video.topic }])).values()];
+  const moduleVideos = subjectVideos.filter((video) => video.moduleId === selectedModuleId);
+  const moduleEntries = moduleVideos.reduce((entries, video) => {
+    if (video.topicId) {
+      if (!entries.some((entry) => entry.type === 'topic' && entry.id === video.topicId)) {
+        entries.push({ type: 'topic', id: video.topicId, name: video.topic });
+      }
+    } else {
+      entries.push({ type: 'class', video });
+    }
+    return entries;
+  }, []);
+  const detailTopics = moduleEntries.filter((entry) => entry.type === 'topic');
   const topicVideos = moduleVideos.filter((video) => video.topicId === selectedTopicId);
   const detailTabs = [
     { id: 'description', label: 'Description' },
@@ -1467,18 +1473,24 @@ function VideoCoursesPage({
                       )}
 
                       {selectedModuleId && !selectedTopicId && (
-                        detailTopics.length ? (
-                          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                            {detailTopics.map((item) => (
-                              <button
-                                type="button"
-                                key={item.id}
-                                onClick={() => updateDetailNavigation({ topicId: item.id })}
-                                className="flex min-h-20 items-center justify-between rounded-2xl border border-slate-200 p-4 text-left transition hover:border-blue-300 hover:bg-blue-50"
-                              >
-                                <span className="font-extrabold text-slate-900">{item.name}</span>
-                                <ArrowRight className="h-4 w-4 text-blue-800" />
-                              </button>
+                        moduleEntries.length ? (
+                          <div className="space-y-3">
+                            {moduleEntries.map((entry) => (
+                              entry.type === 'topic' ? (
+                                <button
+                                  type="button"
+                                  key={`topic-${entry.id}`}
+                                  onClick={() => updateDetailNavigation({ topicId: entry.id })}
+                                  className="flex min-h-20 w-full items-center justify-between rounded-2xl border border-slate-200 p-4 text-left transition hover:border-blue-300 hover:bg-blue-50"
+                                >
+                                  <span className="font-extrabold text-slate-900">{entry.name}</span>
+                                  <ArrowRight className="h-4 w-4 text-blue-800" />
+                                </button>
+                              ) : (
+                                <div key={`class-${entry.video.id}`}>
+                                  {renderVideoRows([entry.video])}
+                                </div>
+                              )
                             ))}
                           </div>
                         ) : <p className="text-sm text-slate-600">No topics are mapped to this module yet.</p>
