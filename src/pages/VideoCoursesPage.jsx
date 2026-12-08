@@ -779,10 +779,13 @@ function VideoCoursesPage({
       .map((video) => [video.subjectId, { id: video.subjectId, name: video.subject }])
   ]).values()];
   const subjectVideos = detailVideos.filter((video) => video.subjectId === selectedSubjectId);
+  const unmappedSubjectVideos = subjectVideos.filter((video) => !video.moduleId || !video.topicId);
   const detailModules = [...new Map(subjectVideos
-    .filter((video) => video.moduleId)
+    .filter((video) => video.moduleId && video.topicId)
     .map((video) => [video.moduleId, { id: video.moduleId, name: video.module }])).values()];
-  const moduleVideos = subjectVideos.filter((video) => video.moduleId === selectedModuleId);
+  const moduleVideos = subjectVideos.filter((video) => (
+    video.moduleId === selectedModuleId && video.topicId
+  ));
   const detailTopics = [...new Map(moduleVideos
     .filter((video) => video.topicId)
     .map((video) => [video.topicId, { id: video.topicId, name: video.topic }])).values()];
@@ -1011,6 +1014,56 @@ function VideoCoursesPage({
     setTopic('');
     setSearch('');
   };
+  const renderVideoRows = (videos) => (
+    <div className="space-y-2">
+      {videos.map((video, index) => (
+        <article key={video.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 p-3 sm:p-4">
+          {video.thumbnailUrl ? (
+            <img src={video.thumbnailUrl} alt="" className="h-12 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+          ) : (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-extrabold text-blue-900">{index + 1}</span>
+          )}
+          <div className="min-w-0 flex-1">
+            <h3 className="font-extrabold text-slate-900">{video.title}</h3>
+            <p className="mt-1 text-xs text-slate-500">{video.duration}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDetailCourseAccessible && detailCourse.packType === 'Free') {
+                void enrollFreeCourse(detailCourse);
+              } else {
+                void openVideo({ ...video, packType: detailCourse.packType });
+              }
+            }}
+            disabled={
+              (!isDetailCourseAccessible && detailCourse.packType !== 'Free')
+              || (!isDetailCourseAccessible && detailCourse.packType === 'Free' && enrollingCourseId === detailCourse.id)
+              || (!video.classId && !video.lessonKey && !video.url)
+            }
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0c2356] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-blue-900 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            {!isDetailCourseAccessible && detailCourse.packType === 'Free'
+              ? 'Enroll Free'
+              : !isDetailCourseAccessible
+                ? 'Purchase required'
+                : 'Watch Now'}
+          </button>
+          {video.classPdfAvailable && (
+            <button
+              type="button"
+              onClick={() => void downloadClassPdf({ ...video, packType: detailCourse.packType })}
+              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-blue-200 px-3 py-2 text-xs font-extrabold text-blue-900 transition hover:bg-blue-50"
+            >
+              📥 Download PDF Notes
+            </button>
+          )}
+          {video.mappedBook && renderMappedBookCard(video.mappedBook, true)}
+        </article>
+      ))}
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -1386,19 +1439,29 @@ function VideoCoursesPage({
                       )}
 
                       {selectedSubjectId && !selectedModuleId && (
-                        detailModules.length ? (
-                          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                            {detailModules.map((item) => (
-                              <button
-                                type="button"
-                                key={item.id}
-                                onClick={() => updateDetailNavigation({ moduleId: item.id, topicId: '' })}
-                                className="flex min-h-20 items-center justify-between rounded-2xl border border-slate-200 p-4 text-left transition hover:border-blue-300 hover:bg-blue-50"
-                              >
-                                <span className="font-extrabold text-slate-900">{item.name}</span>
-                                <ArrowRight className="h-4 w-4 text-blue-800" />
-                              </button>
-                            ))}
+                        subjectVideos.length ? (
+                          <div className="space-y-6">
+                            {detailModules.length > 0 && (
+                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                {detailModules.map((item) => (
+                                  <button
+                                    type="button"
+                                    key={item.id}
+                                    onClick={() => updateDetailNavigation({ moduleId: item.id, topicId: '' })}
+                                    className="flex min-h-20 items-center justify-between rounded-2xl border border-slate-200 p-4 text-left transition hover:border-blue-300 hover:bg-blue-50"
+                                  >
+                                    <span className="font-extrabold text-slate-900">{item.name}</span>
+                                    <ArrowRight className="h-4 w-4 text-blue-800" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {unmappedSubjectVideos.length > 0 && (
+                              <section aria-label="Unmapped classes" className="space-y-3">
+                                <h3 className="text-base font-extrabold text-slate-900">Unmapped classes</h3>
+                                {renderVideoRows(unmappedSubjectVideos)}
+                              </section>
+                            )}
                           </div>
                         ) : <p className="text-sm text-slate-600">No modules are mapped to this subject yet.</p>
                       )}
@@ -1423,54 +1486,7 @@ function VideoCoursesPage({
 
                       {selectedTopicId && (
                         topicVideos.length ? (
-                          <div className="space-y-2">
-                            {topicVideos.map((video, index) => (
-                              <article key={video.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 p-3 sm:p-4">
-                                {video.thumbnailUrl ? (
-                                  <img src={video.thumbnailUrl} alt="" className="h-12 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
-                                ) : (
-                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-extrabold text-blue-900">{index + 1}</span>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <h3 className="font-extrabold text-slate-900">{video.title}</h3>
-                                  <p className="mt-1 text-xs text-slate-500">{video.duration}</p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (!isDetailCourseAccessible && detailCourse.packType === 'Free') {
-                                      void enrollFreeCourse(detailCourse);
-                                    } else {
-                                      void openVideo({ ...video, packType: detailCourse.packType });
-                                    }
-                                  }}
-                                  disabled={
-                                    (!isDetailCourseAccessible && detailCourse.packType !== 'Free')
-                                    || (!isDetailCourseAccessible && detailCourse.packType === 'Free' && enrollingCourseId === detailCourse.id)
-                                    || (!video.classId && !video.lessonKey && !video.url)
-                                  }
-                                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0c2356] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-blue-900 disabled:cursor-not-allowed disabled:bg-slate-300"
-                                >
-                                  <Play className="h-3.5 w-3.5 fill-current" />
-                                  {!isDetailCourseAccessible && detailCourse.packType === 'Free'
-                                    ? 'Enroll Free'
-                                    : !isDetailCourseAccessible
-                                      ? 'Purchase required'
-                                      : 'Watch Now'}
-                                </button>
-                                {video.classPdfAvailable && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void downloadClassPdf({ ...video, packType: detailCourse.packType })}
-                                    className="inline-flex min-h-10 items-center justify-center rounded-xl border border-blue-200 px-3 py-2 text-xs font-extrabold text-blue-900 transition hover:bg-blue-50"
-                                  >
-                                    📥 Download PDF Notes
-                                  </button>
-                                )}
-                                {video.mappedBook && renderMappedBookCard(video.mappedBook, true)}
-                              </article>
-                            ))}
-                          </div>
+                          renderVideoRows(topicVideos)
                         ) : <p className="text-sm text-slate-600">No lessons are mapped to this topic yet.</p>
                       )}
                       {attachmentError && (

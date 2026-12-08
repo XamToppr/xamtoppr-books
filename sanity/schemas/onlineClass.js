@@ -143,8 +143,7 @@ const onlineClass = defineType({
             ? { filter: 'isActive == true && track._ref == $trackId', params: { trackId } }
             : { filter: 'isActive == true' };
         }
-      },
-      validation: (Rule) => Rule.required()
+      }
     }),
     defineField({
       name: 'subject',
@@ -178,8 +177,7 @@ const onlineClass = defineType({
             ? { filter: 'isActive == true && subject._ref == $subjectId', params: { subjectId } }
             : { filter: 'isActive == true' };
         }
-      },
-      validation: (Rule) => Rule.required()
+      }
     }),
     defineField({
       name: 'topic',
@@ -194,8 +192,7 @@ const onlineClass = defineType({
             ? { filter: 'isActive == true && module._ref == $moduleId', params: { moduleId } }
             : { filter: 'isActive == true' };
         }
-      },
-      validation: (Rule) => Rule.required()
+      }
     }),
     defineField({
       name: 'subTopic',
