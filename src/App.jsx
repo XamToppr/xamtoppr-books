@@ -7,6 +7,7 @@ import Footer from './components/Footer';
 import MyLibrary from './components/profile/MyLibrary';
 import MobileBottomNavigation from './components/MobileBottomNavigation';
 import VideoCoursesPage from './pages/VideoCoursesPage';
+import DmcaPolicyPage from './pages/DmcaPolicyPage';
 import { useAuth } from './context/AuthContext';
 import { useCart } from './context/CartContext';
 import { logUserActivity } from './services/activityTracker';
@@ -4127,6 +4128,7 @@ export default function App() {
       <ScrollToTop />
       <Routes>
         <Route path="/book/:slug" element={<BookDetailPage />} />
+        <Route path="/dmca-policy" element={<DmcaPolicyPage />} />
         <Route path="/my-library" element={<MyLibrary />} />
         <Route path="/video-courses/*" element={<BookStoreApp />} />
         <Route path="*" element={<LegacyAppRoutes />} />

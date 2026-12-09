@@ -4,7 +4,8 @@ const SUPPORT_LINKS = [
   { label: 'About Us', href: '/about-us' },
   { label: 'Terms & Conditions', href: '/terms-conditions' },
   { label: 'Privacy Policy', href: '/privacy-policy' },
-  { label: 'Refund Policy', href: '/refund-policy' }
+  { label: 'Refund Policy', href: '/refund-policy' },
+  { label: 'DMCA Policy', href: '/dmca-policy' }
 ];
 
 const SOCIAL_LINKS = [
