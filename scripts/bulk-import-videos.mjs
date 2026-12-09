@@ -11,6 +11,7 @@ const VIDEO_TYPES = new Set(['longFormat', 'shortReel']);
 const STATUSES = new Set(['Active', 'Inactive']);
 const OPTIONAL_FIELDS = new Set([
   'classId',
+  'serialNumber',
   'slug',
   'teacherName',
   'imageR2Url',
@@ -39,6 +40,9 @@ const LOOKUP_QUERY = `{
     "subjectIds": subjects[]._ref,
     "classes": classes[]{_key, _ref}
   },
+  "draftPacks": *[_type == "videoCoursePack" && _id in path("drafts.**")]{
+    _id, _rev, "classes": classes[]{_key, _ref}
+  },
   "classes": *[_type == "onlineClass"]{
     _id, _rev, classId, videoLink, slug, "platformId": platform._ref
   }
@@ -55,6 +59,10 @@ const FIELD_ALIASES = new Map([
   ['teacher', 'teacherName'],
   ['teachername', 'teacherName'],
   ['classid', 'classId'],
+  ['serialnumber', 'serialNumber'],
+  ['serialno', 'serialNumber'],
+  ['sno', 'serialNumber'],
+  ['sequence', 'serialNumber'],
   ['videotype', 'videoType'],
   ['imager2url', 'imageR2Url'],
   ['imageurl', 'imageR2Url'],
@@ -195,6 +203,32 @@ function cellToString(value) {
   throw new Error('Workbook contains a cell value that cannot be read as text.');
 }
 
+function trailingVideoNumber(title) {
+  const match = String(title || '').match(/-\s*Video\s+(\d+)\s*$/i);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+
+function compareNumbers(first, second) {
+  if (first === second) return 0;
+  return first < second ? -1 : 1;
+}
+
+function compareSpreadsheetRows(first, second) {
+  const firstSerial = Number(first.values.serialNumber);
+  const secondSerial = Number(second.values.serialNumber);
+  const serialOrder = compareNumbers(
+    Number.isFinite(firstSerial) ? firstSerial : Number.POSITIVE_INFINITY,
+    Number.isFinite(secondSerial) ? secondSerial : Number.POSITIVE_INFINITY
+  );
+  if (serialOrder !== 0) return serialOrder;
+
+  const titleOrder = compareNumbers(
+    trailingVideoNumber(first.values.title),
+    trailingVideoNumber(second.values.title)
+  );
+  return titleOrder || first.rowNumber - second.rowNumber;
+}
+
 async function readSpreadsheet(filePath) {
   const extension = extname(filePath).toLowerCase();
   let rawRows;
@@ -235,7 +269,7 @@ async function readSpreadsheet(filePath) {
     };
   });
 
-  return rows;
+  return rows.sort(compareSpreadsheetRows);
 }
 
 function requiredValue(row, field, errors) {
@@ -551,6 +585,15 @@ function createClientFor(mode) {
 function mergePackReferences(pack, documentIds) {
   const merged = [];
   const seen = new Set();
+  for (const documentId of documentIds) {
+    if (seen.has(documentId)) continue;
+    seen.add(documentId);
+    merged.push(pack.classes?.find((item) => item?._ref === documentId) || {
+      _key: randomBytes(6).toString('hex'),
+      _type: 'reference',
+      _ref: documentId
+    });
+  }
   for (const item of pack.classes || []) {
     if (!item?._ref) {
       merged.push(item);
@@ -559,15 +602,6 @@ function mergePackReferences(pack, documentIds) {
     if (seen.has(item._ref)) continue;
     seen.add(item._ref);
     merged.push(item);
-  }
-  for (const documentId of documentIds) {
-    if (seen.has(documentId)) continue;
-    seen.add(documentId);
-    merged.push({
-      _key: randomBytes(6).toString('hex'),
-      _type: 'reference',
-      _ref: documentId
-    });
   }
   return merged;
 }
@@ -604,14 +638,23 @@ async function applyImport(client, prepared, referenceSets) {
   let packsChanged = 0;
   for (const [packId, documentIds] of documentIdsByPack) {
     const pack = referenceSets.packs.find((item) => item._id === packId);
-    const merged = mergePackReferences(pack, documentIds);
-    const oldIds = (pack.classes || []).map((item) => item?._ref).filter(Boolean);
-    const newIds = merged.map((item) => item._ref);
-    if (oldIds.length === newIds.length && oldIds.every((id, index) => id === newIds[index])) continue;
-    transaction.patch(packId, (patch) => (
-      patch.ifRevisionId(pack._rev).set({ classes: merged })
-    ));
-    packsChanged += 1;
+    const draftPack = referenceSets.draftPacks.find((item) => item._id === `drafts.${packId}`);
+    const publishedClasses = mergePackReferences(pack, documentIds);
+    const draftClasses = draftPack ? mergePackReferences(draftPack, documentIds) : null;
+    let packChanged = false;
+    if (JSON.stringify(pack.classes || []) !== JSON.stringify(publishedClasses)) {
+      transaction.patch(packId, (patch) => (
+        patch.ifRevisionId(pack._rev).set({ classes: publishedClasses })
+      ));
+      packChanged = true;
+    }
+    if (draftPack && JSON.stringify(draftPack.classes || []) !== JSON.stringify(draftClasses)) {
+      transaction.patch(draftPack._id, (patch) => (
+        patch.ifRevisionId(draftPack._rev).set({ classes: draftClasses })
+      ));
+      packChanged = true;
+    }
+    if (packChanged) packsChanged += 1;
   }
 
   await transaction.commit();
