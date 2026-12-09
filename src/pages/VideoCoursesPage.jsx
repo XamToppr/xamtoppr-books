@@ -118,6 +118,13 @@ const mapOnlineClass = (onlineClass, pack) => ({
   packType: pack.packType
 });
 
+const createHlsPlayerUrl = (streamUrl) => {
+  const playerUrl = new URL('https://hlsplayer.net/embed');
+  playerUrl.searchParams.set('src', streamUrl);
+  playerUrl.searchParams.set('type', 'm3u8');
+  return playerUrl.href;
+};
+
 const mapPack = (pack, index) => {
   const videos = (pack.videos || []).filter((video) => video?.videoTitle)
     .map((video) => mapVideo(video, pack));
@@ -194,6 +201,7 @@ const getVideoPlayer = (videoUrl) => {
   const hostname = parsedUrl.hostname.toLowerCase();
   if (hostname === 'hlsplayer.net') {
     const streamUrl = parsedUrl.searchParams.get('src');
+    const streamType = parsedUrl.searchParams.get('type')?.toLowerCase();
     let parsedStreamUrl;
     try {
       parsedStreamUrl = new URL(streamUrl);
@@ -203,10 +211,13 @@ const getVideoPlayer = (videoUrl) => {
     if (
       parsedUrl.protocol !== 'https:'
       || !['/embed', '/embed/'].includes(parsedUrl.pathname)
-      || !['hls', 'dash'].includes(parsedUrl.searchParams.get('type')?.toLowerCase())
+      || !['hls', 'dash', 'm3u8'].includes(streamType)
       || parsedStreamUrl.protocol !== 'https:'
     ) return null;
     return { type: 'hlsEmbed', src: parsedUrl.href };
+  }
+  if (parsedUrl.protocol === 'https:' && /\.m3u8$/i.test(parsedUrl.pathname)) {
+    return { type: 'hlsEmbed', src: createHlsPlayerUrl(parsedUrl.href) };
   }
   if (hostname === 'youtu.be') {
     const videoId = parsedUrl.pathname.split('/').filter(Boolean)[0] || '';
