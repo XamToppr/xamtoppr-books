@@ -214,8 +214,12 @@ function compareNumbers(first, second) {
 }
 
 function compareSpreadsheetRows(first, second) {
-  const firstSerial = Number(first.values.serialNumber);
-  const secondSerial = Number(second.values.serialNumber);
+  const firstSerial = String(first.values.serialNumber ?? '').trim()
+    ? Number(first.values.serialNumber)
+    : Number.NaN;
+  const secondSerial = String(second.values.serialNumber ?? '').trim()
+    ? Number(second.values.serialNumber)
+    : Number.NaN;
   const serialOrder = compareNumbers(
     Number.isFinite(firstSerial) ? firstSerial : Number.POSITIVE_INFINITY,
     Number.isFinite(secondSerial) ? secondSerial : Number.POSITIVE_INFINITY

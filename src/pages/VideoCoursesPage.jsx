@@ -790,7 +790,11 @@ function VideoCoursesPage({
         entries.push({ type: 'topic', id: video.topicId, name: video.topic });
       }
     } else {
-      entries.push({ type: 'class', video });
+      entries.push({
+        type: 'class',
+        video,
+        number: entries.filter((entry) => entry.type === 'class').length + 1
+      });
     }
     return entries;
   }, []);
@@ -1020,14 +1024,14 @@ function VideoCoursesPage({
     setTopic('');
     setSearch('');
   };
-  const renderVideoRows = (videos, startIndex = 0) => (
+  const renderVideoRows = (videos, startNumber = 1) => (
     <div className="space-y-2">
       {videos.map((video, index) => (
         <article key={video.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 p-3 sm:p-4">
           {video.thumbnailUrl ? (
             <img src={video.thumbnailUrl} alt="" className="h-12 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
           ) : (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-extrabold text-blue-900">{startIndex + index + 1}</span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-extrabold text-blue-900">{startNumber + index}</span>
           )}
           <div className="min-w-0 flex-1">
             <h3 className="font-extrabold text-slate-900">{video.title}</h3>
@@ -1475,7 +1479,7 @@ function VideoCoursesPage({
                       {selectedModuleId && !selectedTopicId && (
                         moduleEntries.length ? (
                           <div className="space-y-3">
-                            {moduleEntries.map((entry, index) => (
+                            {moduleEntries.map((entry) => (
                               entry.type === 'topic' ? (
                                 <button
                                   type="button"
@@ -1488,10 +1492,7 @@ function VideoCoursesPage({
                                 </button>
                               ) : (
                                 <div key={`class-${entry.video.id}`}>
-                                  {renderVideoRows(
-                                    [entry.video],
-                                    moduleEntries.slice(0, index).filter((previousEntry) => previousEntry.type === 'class').length
-                                  )}
+                                  {renderVideoRows([entry.video], entry.number)}
                                 </div>
                               )
                             ))}
