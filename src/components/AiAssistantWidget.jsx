@@ -30,6 +30,45 @@ const ASSISTANT_BOOKS_QUERY = `*[_type == "book"] | order(_createdAt desc) {
   offerPrice
 }`;
 
+const ASSISTANT_VIDEO_COURSES_QUERY = `*[
+  _type == "videoCoursePack" && coalesce(hideFromStore, false) == false
+] | order(_createdAt desc) {
+  _id,
+  title,
+  "slug": slug.current,
+  packType,
+  deliveryMode,
+  courseTypeTag,
+  shortDescription,
+  "tracks": tracks[]->{_id, name, "slug": slug.current},
+  "subjects": subjects[]->{_id, name, "slug": slug.current},
+  mentors[] { name, designation, details },
+  "classes": classes[]->{
+    _id,
+    title,
+    status,
+    teacherName,
+    "track": track->{_id, name, "slug": slug.current},
+    "subject": subject->{_id, name, "slug": slug.current},
+    "module": module->{_id, name, "slug": slug.current},
+    "topic": topic->{_id, name, "slug": slug.current}
+  },
+  syllabusPlanner[]{
+    title,
+    details,
+    "module": module->{name, "slug": slug.current},
+    "topic": topic->{name, "slug": slug.current}
+  },
+  videos[]{
+    videoTitle,
+    "subject": subject->{name, "slug": slug.current},
+    "topic": topic->{
+      name,
+      "module": module->{name, "slug": slug.current}
+    }
+  }
+}`;
+
 const GENERAL_QUERY_PATTERNS = [
   /\b(contact|email|phone|helpline|support)\b/,
   /\b(notification|notifications|admit card|vacanc(?:y|ies)|exam updates?|latest exams?)\b/,
@@ -40,8 +79,16 @@ const BOOK_QUERY_PATTERNS = [
   /\b(book|books|pdf|notes|free|recommend|suggest|search|find|show|looking for|buy)\b/
 ];
 
+const VIDEO_COURSE_QUERY_PATTERNS = [
+  /\b(video|videos|course|courses|course pack|batch|batches|teacher|teachers|instructor|instructors|class|classes|lecture|lectures|vod|live)\b/
+];
+
 const SEARCH_STOP_WORDS = new Set([
-  'a', 'an', 'and', 'are', 'for', 'in', 'is', 'me', 'of', 'on', 'the', 'to', 'with'
+  'a', 'an', 'and', 'are', 'about', 'available', 'batch', 'batches', 'book', 'books',
+  'by', 'class', 'classes', 'course', 'courses', 'find', 'for', 'have', 'in', 'instructor',
+  'instructors', 'is', 'lecture', 'lectures', 'live', 'me', 'of', 'on', 'online', 'pack',
+  'packs', 'recorded', 'search', 'show', 'sir', 'teacher', 'teachers', 'the', 'to', 'video',
+  'videos', 'vod', 'with'
 ]);
 
 const SEARCH_SYNONYMS = {
@@ -57,12 +104,21 @@ const getSearchableText = (value) => {
   return '';
 };
 
+const getSearchTerms = (query) => (query.toLowerCase().match(/[a-z0-9]+/g) || [])
+  .filter((term) => !SEARCH_STOP_WORDS.has(term) && term !== 'free' && term !== 'pdf' && term !== 'notes');
+
+const getActiveCourseClasses = (course) => (
+  Array.isArray(course.classes) ? course.classes.filter((item) => item?.status === 'Active') : []
+);
+
+const getNamedValues = (values) => [...new Map(
+  values.filter((value) => value?.name)
+    .map((value) => [value._id || value.name, value])
+).values()];
+
 const searchBooks = (query, books) => {
   const isFreeQuery = /\bfree\b/i.test(query);
-  const terms = query.toLowerCase().match(/[a-z0-9]+/g) || [];
-  const searchableTerms = terms.filter((term) => (
-    !SEARCH_STOP_WORDS.has(term) && term !== 'free' && term !== 'book' && term !== 'books' && term !== 'pdf' && term !== 'notes'
-  ));
+  const searchableTerms = getSearchTerms(query);
 
   return books
     .map((book) => {
@@ -102,9 +158,77 @@ const searchBooks = (query, books) => {
     .map(({ book, isFree }) => ({ ...book, isFree }));
 };
 
-const getAssistantReply = (query, books, catalogStatus) => {
+const searchVideoCourses = (query, courses) => {
+  const isFreeQuery = /\bfree\b/i.test(query);
+  const searchableTerms = getSearchTerms(query);
+
+  return courses
+    .map((course) => {
+      const activeClasses = getActiveCourseClasses(course);
+      const tracks = getNamedValues([
+        ...(course.tracks || []),
+        ...activeClasses.map((item) => item.track)
+      ]);
+      const subjects = getNamedValues([
+        ...(course.subjects || []),
+        ...activeClasses.map((item) => item.subject)
+      ]);
+      const searchableFields = [
+        course.title,
+        course.slug,
+        course.packType,
+        course.deliveryMode,
+        course.courseTypeTag,
+        course.shortDescription,
+        tracks,
+        subjects,
+        course.mentors,
+        activeClasses.map((item) => [
+          item.title,
+          item.teacherName,
+          item.track,
+          item.subject,
+          item.module,
+          item.topic
+        ]),
+        course.syllabusPlanner,
+        course.videos
+      ];
+      const searchableText = getSearchableText(searchableFields).toLowerCase();
+      if (isFreeQuery && course.packType !== 'Free') return null;
+
+      const matchedTerms = searchableTerms.filter((term) => (
+        [term, ...(SEARCH_SYNONYMS[term] || [])].some((variant) => searchableText.includes(variant))
+      ));
+      if (searchableTerms.length && !matchedTerms.length) return null;
+
+      const title = String(course.title || '').toLowerCase();
+      const score = matchedTerms.length * 10
+        + (searchableTerms.some((term) => title.includes(term)) ? 5 : 0);
+
+      return {
+        course,
+        score,
+        activeClassCount: activeClasses.length,
+        tracks,
+        subjects
+      };
+    })
+    .filter(Boolean)
+    .sort((first, second) => second.score - first.score)
+    .slice(0, 4)
+    .map(({ course, activeClassCount, tracks, subjects }) => ({
+      ...course,
+      activeClassCount,
+      tracks,
+      subjects
+    }));
+};
+
+const getAssistantReply = (query, books, videoCourses, catalogStatus) => {
   const normalizedQuery = query.toLowerCase();
   const isBookQuery = BOOK_QUERY_PATTERNS.some((pattern) => pattern.test(normalizedQuery));
+  const isVideoCourseQuery = VIDEO_COURSE_QUERY_PATTERNS.some((pattern) => pattern.test(normalizedQuery));
   const isGeneralQuery = GENERAL_QUERY_PATTERNS.some((pattern) => pattern.test(normalizedQuery));
 
   if (/\brequest(?:ing)? (?:a )?book\b/.test(normalizedQuery)) {
@@ -113,7 +237,7 @@ const getAssistantReply = (query, books, catalogStatus) => {
     };
   }
 
-  if (isGeneralQuery && !isBookQuery) {
+  if (isGeneralQuery && !isBookQuery && !isVideoCourseQuery) {
     if (/\b(contact|email|phone|helpline|support)\b/.test(normalizedQuery)) {
       return {
         text: 'Aap hume info@xamtoppr.com par mail kar sakte hain ya Student Helpline: +91 77177 07121 par call kar sakte hain.'
@@ -125,38 +249,70 @@ const getAssistantReply = (query, books, catalogStatus) => {
       };
     }
     return {
-      text: 'Namaste! Main XamToppr ka AI Assistant hoon. Aap books, subjects, exams, contact details, ya exam updates ke baare mein pooch sakte hain.'
+      text: 'Namaste! Main XamToppr ka AI Assistant hoon. Aap books, video courses, batches, subjects, exams, contact details, ya exam updates ke baare mein pooch sakte hain.'
     };
   }
 
   if (catalogStatus === 'loading') {
-    return { text: 'Main live book catalog load kar raha hoon. Kripya thodi der baad apni search dobara bhejein.' };
+    return { text: 'Main live book aur video course catalog load kar raha hoon. Kripya thodi der baad apni search dobara bhejein.' };
   }
   if (catalogStatus === 'error') {
-    return { text: 'Abhi live book catalog load nahi ho paya. Kripya thodi der baad dobara try karein.' };
+    return { text: 'Abhi live book aur video course catalog load nahi ho paya. Kripya thodi der baad dobara try karein.' };
   }
 
-  const results = searchBooks(query, books);
-  if (results.length) {
+  const bookResults = searchBooks(query, books);
+  const videoCourseResults = /\bfree\b/i.test(query) && !isVideoCourseQuery
+    ? []
+    : searchVideoCourses(query, videoCourses);
+
+  if (isVideoCourseQuery && videoCourseResults.length) {
+    return {
+      text: `Aapki search "${query}" ke liye ye video courses mile:`,
+      videoCourses: videoCourseResults
+    };
+  }
+  if (isVideoCourseQuery) {
+    return {
+      text: `Mujhe "${query}" ke liye koi matching video course nahi mila.${catalogStatus === 'partial' ? ' Kuch catalog results abhi unavailable hain.' : ''} Aap course title, batch, teacher, subject, ya topic se search karein.`
+    };
+  }
+
+  if (bookResults.length && videoCourseResults.length) {
+    return {
+      text: `Aapki search "${query}" ke liye ye books aur video courses mile:`,
+      books: bookResults,
+      videoCourses: videoCourseResults
+    };
+  }
+
+  if (bookResults.length) {
     return {
       text: `Aapki search "${query}" ke liye ye books mili:`,
-      books: results
+      books: bookResults
+    };
+  }
+
+  if (videoCourseResults.length) {
+    return {
+      text: `Aapki search "${query}" ke liye ye video courses mile:`,
+      videoCourses: videoCourseResults
     };
   }
 
   return {
-    text: `Mujhe "${query}" ke liye koi matching book nahi mili. Aap kisi subject, exam, ya book title se search karke dekhein.`
+    text: `Mujhe "${query}" ke liye koi matching book ya video course nahi mila.${catalogStatus === 'partial' ? ' Kuch catalog results abhi unavailable hain.' : ''} Aap kisi subject, exam, teacher, ya course title se search karke dekhein.`
   };
 };
 
 export default function AiAssistantWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [books, setBooks] = useState([]);
+  const [videoCourses, setVideoCourses] = useState([]);
   const [catalogStatus, setCatalogStatus] = useState('loading');
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'Namaste! Main XamToppr ka AI Assistant hoon. Kya aapko Free Books, Exam Notifications, ya Study Notes ke baare mein kuch janna hai?'
+      text: 'Namaste! Main XamToppr ka AI Assistant hoon. Kya aapko Free Books, Video Courses, Exam Notifications, ya Study Notes ke baare mein kuch janna hai?'
     }
   ]);
   const [inputText, setInputText] = useState('');
@@ -170,20 +326,36 @@ export default function AiAssistantWidget() {
   useEffect(() => {
     let isCurrentRequest = true;
 
-    sanityClient.fetch(ASSISTANT_BOOKS_QUERY)
-      .then((documents) => {
-        if (!Array.isArray(documents)) {
-          throw new Error('Sanity books query did not return a list.');
-        }
-        if (!isCurrentRequest) return;
-        setBooks(documents.filter((book) => book?.title && (book.slug || book.bookId || book._id)));
-        setCatalogStatus('loaded');
+    const client = sanityClient.withConfig({ perspective: 'published', useCdn: false });
+    Promise.allSettled([
+      client.fetch(ASSISTANT_BOOKS_QUERY).then((documents) => {
+        if (!Array.isArray(documents)) throw new Error('Sanity books query did not return a list.');
+        return documents.filter((book) => book?.title && (book.slug || book.bookId || book._id));
+      }),
+      client.fetch(ASSISTANT_VIDEO_COURSES_QUERY).then((documents) => {
+        if (!Array.isArray(documents)) throw new Error('Sanity video course query did not return a list.');
+        return documents.filter((course) => course?.title && (course.slug || course._id));
       })
-      .catch((error) => {
-        if (!isCurrentRequest) return;
-        console.error('Failed to load book catalog for AI Assistant.', error);
-        setCatalogStatus('error');
-      });
+    ]).then(([booksResult, coursesResult]) => {
+      if (!isCurrentRequest) return;
+      const booksLoaded = booksResult.status === 'fulfilled';
+      const coursesLoaded = coursesResult.status === 'fulfilled';
+      if (booksLoaded) {
+        setBooks(booksResult.value);
+      } else {
+        console.error('Failed to load book catalog for AI Assistant.', booksResult.reason);
+      }
+      if (coursesLoaded) {
+        setVideoCourses(coursesResult.value);
+      } else {
+        console.error('Failed to load video course catalog for AI Assistant.', coursesResult.reason);
+      }
+      setCatalogStatus(booksLoaded && coursesLoaded
+        ? 'loaded'
+        : booksLoaded || coursesLoaded
+          ? 'partial'
+          : 'error');
+    });
 
     return () => {
       isCurrentRequest = false;
@@ -203,7 +375,7 @@ export default function AiAssistantWidget() {
     setTimeout(() => {
       setMessages((currentMessages) => [
         ...currentMessages,
-        { sender: 'bot', ...getAssistantReply(userQuery, books, catalogStatus) }
+        { sender: 'bot', ...getAssistantReply(userQuery, books, videoCourses, catalogStatus) }
       ]);
       setIsTyping(false);
     }, 500);
@@ -241,7 +413,13 @@ export default function AiAssistantWidget() {
                 <h4 className="text-sm font-bold leading-tight">XamToppr Assistant</h4>
                 <span className="flex items-center gap-1.5 text-[10px] text-emerald-300 font-medium">
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  {catalogStatus === 'loaded' ? 'Online • Books ready to search' : 'Online • Assistant is ready'}
+                  {catalogStatus === 'loaded'
+                    ? 'Online • Books & Video Courses ready to search'
+                    : catalogStatus === 'partial'
+                      ? 'Online • Some catalog results unavailable'
+                      : catalogStatus === 'loading'
+                        ? 'Online • Loading catalogs…'
+                        : 'Online • Catalog unavailable'}
                 </span>
               </div>
             </div>
@@ -311,6 +489,35 @@ export default function AiAssistantWidget() {
                       </article>
                     );
                   })}
+                  {msg.videoCourses?.map((course) => {
+                    const trackNames = course.tracks.map((track) => track.name).join(', ');
+                    const subjectNames = course.subjects.map((subject) => subject.name).join(', ');
+                    const coursePath = course.slug
+                      ? `/video-courses/${encodeURIComponent(course.slug)}`
+                      : '/video-courses';
+                    return (
+                      <article key={course._id} className="overflow-hidden rounded-xl border border-blue-200 bg-white shadow-sm">
+                        <div className="p-3">
+                          <h5 className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">{course.title}</h5>
+                          {(trackNames || subjectNames || course.activeClassCount > 0) && (
+                            <div className="mt-2 space-y-1 text-[11px] font-medium text-slate-600">
+                              {trackNames && <p><span className="font-bold text-slate-800">Track:</span> {trackNames}</p>}
+                              {subjectNames && <p><span className="font-bold text-slate-800">Subject:</span> {subjectNames}</p>}
+                              {course.activeClassCount > 0 && (
+                                <p>{course.activeClassCount} active {course.activeClassCount === 1 ? 'class' : 'classes'}</p>
+                              )}
+                            </div>
+                          )}
+                          <Link
+                            to={coursePath}
+                            className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-blue-900 hover:text-amber-700"
+                          >
+                            View Video Course <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -359,7 +566,7 @@ export default function AiAssistantWidget() {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               disabled={isTyping}
-              placeholder="Ask anything or search books..."
+              placeholder="Ask about books or video courses..."
               className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-base outline-none transition focus:border-blue-700 focus:bg-white focus:ring-1 focus:ring-blue-700 sm:text-sm"
             />
             <button
