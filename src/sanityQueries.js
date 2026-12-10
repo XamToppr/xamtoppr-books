@@ -90,6 +90,7 @@ export const BOOK_BY_SLUG_QUERY = `*[_type == "book" && slug.current == $slug][0
 
 const VIDEO_COURSE_PACK_PROJECTION = `{
   _id,
+  _createdAt,
   title,
   "slug": slug.current,
   packPurpose,

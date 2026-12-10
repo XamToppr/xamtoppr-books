@@ -51,6 +51,53 @@ const courseDescriptionComponents = {
 
 const uniqueValues = (items) => [...new Set(items.filter(Boolean))]
   .sort((first, second) => first.localeCompare(second));
+const getCourseTeacherNames = (course) => [...new Map([
+  ...course.mentors.map((mentor) => mentor.name),
+  ...course.onlineClasses.map((video) => video.teacherName)
+].map((name) => typeof name === 'string' ? name.trim() : '')
+  .filter(Boolean)
+  .map((name) => [name.toLocaleLowerCase(), name])).values()]
+  .sort((first, second) => first.localeCompare(second));
+const getCourseTrackNames = (course) => uniqueValues([
+  ...course.tracks.map((item) => item.name),
+  ...course.onlineClasses.flatMap((video) => video.tracks.map((item) => item.name))
+]);
+const getCoursePlatformNames = (course) => uniqueValues([
+  ...course.platforms.map((item) => item.name),
+  ...course.onlineClasses.flatMap((video) => video.platforms.map((item) => item.name))
+]);
+const getPopularTeacherPills = (courses, limit = 6) => {
+  const nonEducatorLabels = new Set([
+    'n/a', 'na', 'none', 'unknown', 'not specified', 'not available', 'tbd',
+    'to be confirmed', 'teacher', 'educator', 'xamtoppr team'
+  ]);
+  const counts = new Map();
+  const labelsByName = new Map();
+  for (const course of courses) {
+    for (const name of new Set(getCourseTeacherNames(course))) {
+      const normalizedName = name.toLocaleLowerCase();
+      if (!name || nonEducatorLabels.has(normalizedName) || /^[-–—]+$/.test(name)) continue;
+      counts.set(normalizedName, (counts.get(normalizedName) || 0) + 1);
+      if (!labelsByName.has(normalizedName)) labelsByName.set(normalizedName, name);
+    }
+  }
+  return [...counts]
+    .sort(([firstKey, firstCount], [secondKey, secondCount]) => (
+      secondCount - firstCount || firstKey.localeCompare(secondKey)
+    ))
+    .slice(0, limit)
+    .map(([normalizedName]) => labelsByName.get(normalizedName));
+};
+const COURSE_SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest First' },
+  { value: 'lessons', label: 'Most Lessons' },
+  { value: 'free', label: 'Free First' },
+  { value: 'title', label: 'A–Z' }
+];
+const COURSE_SEARCH_STOP_WORDS = new Set([
+  'a', 'an', 'and', 'by', 'course', 'courses', 'batch', 'batches', 'video', 'videos',
+  'class', 'classes', 'teacher', 'educator', 'instructor', 'for', 'the', 'to', 'with'
+]);
 const normalizeCourseId = (value) => (
   typeof value === 'string' ? value.trim().replace(/^drafts\./, '') : ''
 );
@@ -149,6 +196,7 @@ const mapPack = (pack, index) => {
 
   return {
     id: pack._id,
+    createdAt: pack._createdAt || '',
     title: pack.title,
     slug: pack.slug,
     description: pack.shortDescription || '',
@@ -244,7 +292,7 @@ const getVideoPlayer = (videoUrl) => {
   return null;
 };
 
-function TaxonomySelect({ label, value, options, onChange }) {
+function TaxonomySelect({ label, value, options, onChange, allLabel }) {
   return (
     <label className="block min-w-40 flex-1 text-xs font-bold text-slate-600">
       <span className="mb-1.5 block">{label}</span>
@@ -254,8 +302,12 @@ function TaxonomySelect({ label, value, options, onChange }) {
           onChange={(event) => onChange(event.target.value)}
           className="min-h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 pr-9 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
         >
-          <option value="">All {label}s</option>
-          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+          <option value="">{allLabel || `All ${label}s`}</option>
+          {options.map((option) => {
+            const optionValue = typeof option === 'string' ? option : option.value;
+            const optionLabel = typeof option === 'string' ? option : option.label;
+            return <option key={optionValue} value={optionValue}>{optionLabel}</option>;
+          })}
         </select>
         <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       </span>
@@ -562,10 +614,12 @@ function VideoCoursesPage({
   const [loadError, setLoadError] = useState('');
   const [track, setTrack] = useState('');
   const [platform, setPlatform] = useState('');
+  const [teacher, setTeacher] = useState('');
   const [subject, setSubject] = useState('');
   const [module, setModule] = useState('');
   const [topic, setTopic] = useState('');
   const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const [activeVideo, setActiveVideo] = useState(null);
   const [isPlayerLoading, setIsPlayerLoading] = useState(false);
   const [playerError, setPlayerError] = useState('');
@@ -743,31 +797,23 @@ function VideoCoursesPage({
     };
   }, [courseSlug, entitlementSignature]);
 
-  const filteredCourses = useMemo(() => courses.filter((course) => (
-    (!track || course.tracks.some((item) => item.name === track))
-    && (!platform || course.platforms.some((item) => item.name === platform))
-    && (
-      (!subject && !module && !topic)
-      || (course.onlineClasses.length ? course.onlineClasses : course.videos).some((video) => (
-        (!subject || video.subject === subject)
-        && (!module || video.module === module)
-        && (!topic || video.topic === topic)
-      ))
-    )
-    && (!search || `${course.title} ${course.description} ${course.subjects.join(' ')} ${(course.onlineClasses.length ? course.onlineClasses : course.videos).map((video) => `${video.title} ${video.topic}`).join(' ')}`.toLowerCase().includes(search.toLowerCase()))
-  )), [courses, track, platform, subject, module, topic, search]);
-
+  const teacherOptions = [...new Map(courses.flatMap(getCourseTeacherNames)
+    .map((name) => [name.toLocaleLowerCase(), name])).values()]
+    .sort((first, second) => first.localeCompare(second));
+  const tracks = uniqueValues(courses.flatMap(getCourseTrackNames));
   const platforms = uniqueValues(courses
-    .filter((course) => !track || course.tracks.some((item) => item.name === track))
-    .flatMap((course) => course.platforms.map((item) => item.name)));
-  const filteredTaxonomyVideos = courses.flatMap((course) => (course.onlineClasses.length ? course.onlineClasses : course.videos).map((video) => ({
-    ...video,
-    tracks: course.tracks,
-    platforms: course.platforms
-  }))).filter((video) => (
-    (!track || video.tracks.some((item) => item.name === track))
-    && (!platform || video.platforms.some((item) => item.name === platform))
-  ));
+    .filter((course) => (!track || getCourseTrackNames(course).includes(track)))
+    .flatMap(getCoursePlatformNames));
+  const filteredTaxonomyVideos = courses
+    .filter((course) => (!track || getCourseTrackNames(course).includes(track))
+      && (!platform || getCoursePlatformNames(course).includes(platform))
+      && (!teacher || getCourseTeacherNames(course)
+        .some((name) => name.toLocaleLowerCase() === teacher.toLocaleLowerCase())))
+    .flatMap((course) => (course.onlineClasses.length ? course.onlineClasses : course.videos).map((video) => ({
+      ...video,
+      tracks: course.tracks,
+      platforms: course.platforms
+    })));
   const subjects = uniqueValues(filteredTaxonomyVideos.map((video) => video.subject));
   const availableModules = uniqueValues(filteredTaxonomyVideos
     .filter((video) => !subject || video.subject === subject)
@@ -775,7 +821,110 @@ function VideoCoursesPage({
   const availableTopics = uniqueValues(filteredTaxonomyVideos
     .filter((video) => (!subject || video.subject === subject) && (!module || video.module === module))
     .map((video) => video.topic));
-  const tracks = uniqueValues(courses.flatMap((course) => course.tracks.map((item) => item.name)));
+  const teacherPills = getPopularTeacherPills(courses);
+  const filteredCourses = useMemo(() => {
+    const searchTerms = (search.toLowerCase().match(/[a-z0-9]+/g) || [])
+      .filter((term) => !COURSE_SEARCH_STOP_WORDS.has(term));
+    const matchingCourses = courses.filter((course) => {
+      const courseVideos = course.onlineClasses.length ? course.onlineClasses : course.videos;
+      const courseTeacherNames = getCourseTeacherNames(course);
+      const coursePlatformNames = getCoursePlatformNames(course);
+      const hasMatchingTaxonomy = (!subject && !module && !topic) || courseVideos.some((video) => (
+        (!subject || video.subject === subject)
+        && (!module || video.module === module)
+        && (!topic || video.topic === topic)
+      ));
+      const searchableText = [
+        course.title,
+        course.slug,
+        course.description,
+        course.deliveryMode,
+        course.courseTypeTag,
+        courseTeacherNames,
+        coursePlatformNames,
+        course.tracks.map((item) => item.name),
+        course.subjectRefs.map((item) => item.name),
+        course.subjects,
+        course.modules.flatMap((item) => [item.name, ...item.topics]),
+        courseVideos.flatMap((video) => [
+          video.title,
+          video.teacherName,
+          video.tracks.map((item) => item.name),
+          video.platforms.map((item) => item.name),
+          video.subject,
+          video.module,
+          video.topic
+        ]),
+        course.syllabusPlanner.map((item) => [
+          item.title,
+          item.details,
+          item.module?.name,
+          item.topic?.name
+        ]),
+        course.videos.map((video) => [video.title, video.subject, video.module, video.topic])
+      ].flat(Infinity).filter(Boolean).join(' ').toLowerCase();
+
+      return (!track || getCourseTrackNames(course).includes(track))
+        && (!platform || coursePlatformNames.includes(platform))
+        && (!teacher || courseTeacherNames
+          .some((name) => name.toLocaleLowerCase() === teacher.toLocaleLowerCase()))
+        && hasMatchingTaxonomy
+        && (!searchTerms.length || searchTerms.every((term) => searchableText.includes(term)));
+    });
+
+    return matchingCourses.sort((first, second) => {
+      const newestFirst = (Date.parse(second.createdAt) || 0) - (Date.parse(first.createdAt) || 0);
+      if (sortBy === 'lessons') return second.lessons - first.lessons || newestFirst;
+      if (sortBy === 'free') {
+        const freeDifference = Number(second.packType === 'Free') - Number(first.packType === 'Free');
+        return freeDifference || newestFirst;
+      }
+      if (sortBy === 'title') return first.title.localeCompare(second.title);
+      return newestFirst;
+    });
+  }, [courses, track, platform, teacher, subject, module, topic, search, sortBy]);
+
+  const activeFilterChips = [
+    search ? { key: 'search', label: `Search: ${search}` } : null,
+    teacher ? { key: 'teacher', label: `Teacher: ${teacher}` } : null,
+    platform ? { key: 'platform', label: `Platform: ${platform}` } : null,
+    track ? { key: 'track', label: `Track: ${track}` } : null,
+    subject ? { key: 'subject', label: `Subject: ${subject}` } : null,
+    module ? { key: 'module', label: `Module: ${module}` } : null,
+    topic ? { key: 'topic', label: `Topic: ${topic}` } : null,
+    sortBy !== 'newest'
+      ? { key: 'sort', label: `Sort: ${COURSE_SORT_OPTIONS.find((option) => option.value === sortBy)?.label}` }
+      : null
+  ].filter(Boolean);
+
+  const clearFilter = (filterName) => {
+    if (filterName === 'search') setSearch('');
+    if (filterName === 'teacher') setTeacher('');
+    if (filterName === 'platform') {
+      setPlatform('');
+      setSubject('');
+      setModule('');
+      setTopic('');
+    }
+    if (filterName === 'track') {
+      setTrack('');
+      setPlatform('');
+      setSubject('');
+      setModule('');
+      setTopic('');
+    }
+    if (filterName === 'subject') {
+      setSubject('');
+      setModule('');
+      setTopic('');
+    }
+    if (filterName === 'module') {
+      setModule('');
+      setTopic('');
+    }
+    if (filterName === 'topic') setTopic('');
+    if (filterName === 'sort') setSortBy('newest');
+  };
   const detailVideos = useMemo(() => (
     detailCourse
       ? (detailCourse.onlineClasses.length ? detailCourse.onlineClasses : detailCourse.videos)
@@ -1030,10 +1179,12 @@ function VideoCoursesPage({
   const resetFilters = () => {
     setTrack('');
     setPlatform('');
+    setTeacher('');
     setSubject('');
     setModule('');
     setTopic('');
     setSearch('');
+    setSortBy('newest');
   };
   const renderVideoRows = (videos, startNumber = 1) => (
     <div className="space-y-2">
@@ -1674,26 +1825,37 @@ function VideoCoursesPage({
           )
         ) : (
           <>
-        <section aria-label="Filter video lessons" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
-            <label className="block flex-[1.5] text-xs font-bold text-slate-600">
+        <section aria-label="Search and filter video courses" className="rounded-3xl border border-blue-100 bg-white p-4 shadow-sm sm:p-6">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+            <label className="block min-w-0 text-xs font-bold text-slate-600">
               <span className="mb-1.5 block">Search video courses</span>
               <span className="relative block">
-                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-700" />
                 <input
                   type="search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Try Polity, percentages, or data interpretation"
-                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm font-medium text-slate-800 outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  placeholder="Search by course, teacher, platform, or topic..."
+                  className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-3 text-sm font-medium text-slate-800 outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
                 />
               </span>
             </label>
             <TaxonomySelect
-              label="Track"
-              value={track}
-              options={tracks}
-              onChange={(value) => { setTrack(value); setPlatform(''); setSubject(''); setModule(''); setTopic(''); }}
+              label="Sort"
+              value={sortBy}
+              options={COURSE_SORT_OPTIONS}
+              allLabel="Sort by"
+              onChange={setSortBy}
+            />
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <TaxonomySelect
+              label="Teacher / Educator"
+              value={teacher}
+              options={teacherOptions}
+              allLabel="All teachers"
+              onChange={(value) => { setTeacher(value); setSubject(''); setModule(''); setTopic(''); }}
             />
             <TaxonomySelect
               label="Platform"
@@ -1702,13 +1864,17 @@ function VideoCoursesPage({
               onChange={(value) => { setPlatform(value); setSubject(''); setModule(''); setTopic(''); }}
             />
             <TaxonomySelect
+              label="Track"
+              value={track}
+              options={tracks}
+              onChange={(value) => { setTrack(value); setPlatform(''); setSubject(''); setModule(''); setTopic(''); }}
+            />
+            <TaxonomySelect
               label="Subject"
               value={subject}
               options={subjects}
               onChange={(value) => { setSubject(value); setModule(''); setTopic(''); }}
             />
-          </div>
-          <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-end">
             <TaxonomySelect
               label="Module"
               value={module}
@@ -1716,14 +1882,63 @@ function VideoCoursesPage({
               onChange={(value) => { setModule(value); setTopic(''); }}
             />
             <TaxonomySelect label="Topic" value={topic} options={availableTopics} onChange={setTopic} />
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="min-h-11 shrink-0 rounded-xl px-3 text-sm font-bold text-blue-800 transition hover:bg-blue-50"
-            >
-              Clear filters
-            </button>
           </div>
+
+          {teacherPills.length > 0 && (
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Teachers / Educators</p>
+              <div className="flex flex-wrap gap-2">
+                {teacherPills.map((name) => (
+                  <button
+                    key={name.toLocaleLowerCase()}
+                    type="button"
+                    title={name}
+                    aria-pressed={teacher.toLocaleLowerCase() === name.toLocaleLowerCase()}
+                    onClick={() => {
+                      const isSelected = teacher.toLocaleLowerCase() === name.toLocaleLowerCase();
+                      setTeacher(isSelected ? '' : name);
+                      setSubject('');
+                      setModule('');
+                      setTopic('');
+                    }}
+                    className={`min-h-9 max-w-40 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                      teacher.toLocaleLowerCase() === name.toLocaleLowerCase()
+                        ? 'border-blue-950 bg-blue-950 text-white'
+                        : 'border-blue-100 bg-blue-50 text-blue-950 hover:border-blue-300 hover:bg-blue-100'
+                    }`}
+                  >
+                    <span className="block truncate">{name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeFilterChips.length > 0 && (
+            <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+              <span className="mr-1 text-xs font-extrabold text-slate-500">Active filters</span>
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  aria-label={`Remove ${chip.label}`}
+                  onClick={() => clearFilter(chip.key)}
+                  className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-950 transition hover:border-blue-300 hover:bg-blue-100"
+                >
+                  <span className="truncate">{chip.label}</span>
+                  <X className="h-3 w-3 shrink-0" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="ml-auto min-h-9 rounded-lg px-3 text-xs font-extrabold text-blue-900 underline decoration-blue-200 underline-offset-4 transition hover:text-amber-700"
+              >
+                Clear all filters
+              </button>
+            </div>
+          )}
+
           <p className="mt-4 text-xs leading-5 text-slate-500">
             Buy paid packs through the secure cart and coupon checkout, or enroll in a free course to save access to your account.
           </p>
@@ -1735,7 +1950,19 @@ function VideoCoursesPage({
               <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-blue-700">Learn in depth</p>
               <h2 id="courses-heading" className="mt-1 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">Video Course Packs</h2>
             </div>
-            <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-900">{filteredCourses.length} packs</span>
+          </div>
+
+          <div role="status" className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/80 px-4 py-3">
+            <p className="text-sm font-bold text-blue-950">
+              {isLoading
+                ? 'Loading course packs…'
+                : loadError
+                  ? 'Course count unavailable'
+                  : <><span className="text-lg font-black">{filteredCourses.length}</span> matching {filteredCourses.length === 1 ? 'course' : 'courses'}</>}
+            </p>
+            <p className="text-xs font-semibold text-slate-600">
+              Sorted by {COURSE_SORT_OPTIONS.find((option) => option.value === sortBy)?.label}
+            </p>
           </div>
 
           {isLoading ? (
@@ -1757,7 +1984,8 @@ function VideoCoursesPage({
                 const discountPercentage = cardMrp > cardPrice
                   ? Math.round(((cardMrp - cardPrice) / cardMrp) * 100)
                   : 0;
-                const instructorNames = course.mentors.map((mentor) => mentor.name).filter(Boolean);
+                const instructorNames = getCourseTeacherNames(course);
+                const platformNames = getCoursePlatformNames(course);
                 const courseTypeLabel = course.courseTypeTag
                   || (course.deliveryMode === 'Live Class' ? 'Live Classes' : 'Recorded');
                 const courseStats = [
@@ -1797,10 +2025,31 @@ function VideoCoursesPage({
                   </div>
                   <div className="flex flex-1 flex-col p-5">
                     <h3 className="line-clamp-2 min-h-14 text-lg font-extrabold leading-7 text-slate-950">{course.title}</h3>
-                    <p className="mt-2 min-h-5 text-xs font-medium leading-5 text-slate-500">
-                      By: {instructorNames.length ? instructorNames.join(', ') : 'XamToppr Team'}
-                      {course.language && <> <span className="mx-1.5 text-slate-300">|</span> {course.language}</>}
-                    </p>
+                    <div className="mt-2 flex min-h-6 flex-wrap gap-1.5">
+                      {(instructorNames.length ? instructorNames.slice(0, 2) : ['XamToppr Team']).map((name) => (
+                        <span key={`teacher-${name}`} className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold text-blue-900">
+                          Teacher: {name}
+                        </span>
+                      ))}
+                      {instructorNames.length > 2 && (
+                        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold text-blue-900">
+                          +{instructorNames.length - 2} teachers
+                        </span>
+                      )}
+                      {(platformNames.length ? platformNames.slice(0, 2) : ['Platform not specified']).map((name) => (
+                        <span key={`platform-${name}`} className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold text-amber-950">
+                          Platform: {name}
+                        </span>
+                      ))}
+                      {platformNames.length > 2 && (
+                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold text-amber-950">
+                          +{platformNames.length - 2} platforms
+                        </span>
+                      )}
+                    </div>
+                    {course.language && (
+                      <p className="mt-1 text-xs font-medium leading-5 text-slate-500">{course.language}</p>
+                    )}
                     {courseIsExpired && (
                       <p className="mt-2 text-xs font-bold text-rose-700">Validity expired</p>
                     )}
