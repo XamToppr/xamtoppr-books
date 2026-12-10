@@ -1104,7 +1104,7 @@ function VideoCoursesPage({
                 <article
                   key={course.id}
                   aria-hidden={index !== activeFeaturedCourseIndex}
-                  className={`absolute inset-0 grid min-w-0 grid-cols-1 grid-rows-[210px_1fr] items-center gap-3 overflow-hidden px-11 pb-12 pt-5 transition-opacity duration-500 sm:grid-rows-1 sm:gap-7 sm:px-12 sm:py-10 lg:grid-cols-[minmax(0,1fr)_minmax(250px,300px)] lg:gap-10 lg:px-16 ${
+                  className={`absolute inset-0 grid min-w-0 grid-cols-1 grid-rows-[210px_1fr] items-center gap-3 overflow-hidden px-11 pb-12 pt-5 transition-opacity duration-500 sm:grid-rows-1 sm:gap-7 sm:px-12 sm:py-10 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:gap-10 lg:px-16 ${
                     index === activeFeaturedCourseIndex ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
                   }`}
                 >
@@ -1127,14 +1127,14 @@ function VideoCoursesPage({
                     </button>
                   </div>
 
-                  <div className="relative z-10 order-1 mx-auto flex h-[190px] w-[142px] items-center justify-center sm:order-2 sm:h-[300px] sm:w-[225px] lg:h-[380px] lg:w-[285px]">
+                  <div className="relative z-10 order-1 mx-auto flex aspect-video w-full max-w-[360px] items-center justify-center sm:order-2 sm:max-w-[400px] lg:max-w-none">
                     <div className="absolute inset-3 rounded-full bg-amber-300/20 blur-3xl" />
                     <div className="relative h-full w-full overflow-hidden rounded-2xl border border-white/20 bg-slate-950 shadow-[18px_22px_35px_rgba(0,0,0,0.45)] transition duration-300 hover:-translate-y-2 hover:rotate-1">
                       {course.thumbnailUrl ? (
                         <img
                           src={course.thumbnailUrl}
                           alt={`${course.title} course cover`}
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-contain"
                         />
                       ) : (
                         <div className={`flex h-full flex-col items-center justify-center bg-gradient-to-br ${course.accent} p-4 text-center`}>
