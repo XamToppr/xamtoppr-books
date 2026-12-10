@@ -29,8 +29,8 @@ const LOOKUP_QUERY = `{
   "tracks": *[_type == "track" && isActive == true]{_id, title, name, "slug": slug.current},
   "platforms": *[_type == "platform" && isActive == true]{_id, title, name, "slug": slug.current},
   "subjects": *[_type == "subject" && isActive == true]{_id, title, name, "slug": slug.current},
-  "modules": *[_type == "module" && isActive == true]{_id, title, name, "slug": slug.current},
-  "topics": *[_type == "topic" && isActive == true]{_id, title, name, "slug": slug.current},
+  "modules": *[_type == "module" && isActive == true]{_id, title, name, "slug": slug.current, "subjectId": subject._ref},
+  "topics": *[_type == "topic" && isActive == true]{_id, title, name, "slug": slug.current, "moduleId": module._ref},
   "subTopics": *[_type == "subTopic" && isActive == true]{_id, title, name, "slug": slug.current},
   "books": *[_type == "book"]{_id, title, name, "slug": slug.current},
   "packs": *[_type == "videoCoursePack"]{
@@ -44,7 +44,13 @@ const LOOKUP_QUERY = `{
     _id, _rev, "classes": classes[]{_key, _ref}
   },
   "classes": *[_type == "onlineClass"]{
-    _id, _rev, classId, videoLink, slug, "platformId": platform._ref
+    _id, _rev, classId, videoLink, slug,
+    "trackId": track._ref,
+    "platformId": platform._ref,
+    "subjectId": subject._ref,
+    "moduleId": module._ref,
+    "topicId": topic._ref,
+    "subTopicId": subTopic._ref
   }
 }`;
 
@@ -305,11 +311,7 @@ function slugify(value) {
 }
 
 function resolveReference(type, selector, referenceSets, rowNumber, field, errors) {
-  const normalized = selector.toLocaleLowerCase();
-  const matches = referenceSets[type].filter((document) => (
-    [document._id, document.slug, document.title, document.name]
-      .some((value) => typeof value === 'string' && value.toLocaleLowerCase() === normalized)
-  ));
+  const matches = referenceSets[type].filter((document) => matchesReferenceSelector(document, selector));
   const uniqueMatches = [...new Map(matches.map((document) => [document._id, document])).values()];
 
   if (uniqueMatches.length === 0) {
@@ -321,6 +323,86 @@ function resolveReference(type, selector, referenceSets, rowNumber, field, error
     return null;
   }
   return uniqueMatches[0];
+}
+
+function matchesReferenceSelector(document, selector) {
+  const normalizedSelector = selector.trim().toLocaleLowerCase();
+  const normalizedSlug = slugify(selector).toLocaleLowerCase();
+  return [document._id, document.slug, document.title, document.name]
+    .some((value) => typeof value === 'string'
+      && [normalizedSelector, normalizedSlug].includes(value.toLocaleLowerCase()));
+}
+
+function resolveOrCreateChildReference(type, selector, parentId, referenceSets, rowNumber, field, errors, createdReferences) {
+  const config = type === 'modules'
+    ? { documentType: 'module', parentField: 'subjectId', referenceField: 'subject', parentLabel: 'subject' }
+    : { documentType: 'topic', parentField: 'moduleId', referenceField: 'module', parentLabel: 'module' };
+  if (!parentId) {
+    errors.push(`Row ${rowNumber}: cannot resolve or create ${field} without its parent ${config.parentLabel}.`);
+    return null;
+  }
+
+  const matches = referenceSets[type].filter((document) => (
+    document[config.parentField] === parentId && matchesReferenceSelector(document, selector)
+  ));
+  const uniqueMatches = [...new Map(matches.map((document) => [document._id, document])).values()];
+  if (uniqueMatches.length > 1) {
+    errors.push(`Row ${rowNumber}: ${field} is ambiguous within its parent; use a unique _id or slug.`);
+    return null;
+  }
+  if (uniqueMatches.length === 1) return uniqueMatches[0];
+
+  const idMatch = referenceSets[type].find((document) => (
+    document._id.toLocaleLowerCase() === selector.trim().toLocaleLowerCase()
+  ));
+  if (idMatch) {
+    errors.push(`Row ${rowNumber}: ${field} _id exists, but is not under the selected parent.`);
+    return null;
+  }
+
+  const name = selector.trim();
+  const slug = slugify(name);
+  const id = `${config.documentType}-${randomUUID()}`;
+  const reference = {
+    _id: id,
+    name,
+    slug,
+    [config.parentField]: parentId
+  };
+  referenceSets[type].push(reference);
+  createdReferences.push({
+    _id: id,
+    _type: config.documentType,
+    name,
+    slug: { _type: 'slug', current: slug },
+    [config.referenceField]: { _type: 'reference', _ref: parentId },
+    isActive: true
+  });
+  return reference;
+}
+
+function resolveTopicWithoutModule(selector, subject, referenceSets, rowNumber, errors) {
+  const subjectModuleIds = new Set(
+    referenceSets.modules
+      .filter((module) => module.subjectId === subject._id)
+      .map((module) => module._id)
+  );
+  const matches = referenceSets.topics.filter((topic) => (
+    subjectModuleIds.has(topic.moduleId) && matchesReferenceSelector(topic, selector)
+  ));
+  const uniqueMatches = [...new Map(matches.map((document) => [document._id, document])).values()];
+  if (uniqueMatches.length > 1) {
+    errors.push(`Row ${rowNumber}: topic is ambiguous within the selected subject; provide its module.`);
+    return null;
+  }
+  if (uniqueMatches.length === 1) {
+    return {
+      topic: uniqueMatches[0],
+      module: referenceSets.modules.find((item) => item._id === uniqueMatches[0].moduleId) || null
+    };
+  }
+  errors.push(`Row ${rowNumber}: topic is missing within the selected subject; provide a module so it can be created under the correct parent.`);
+  return null;
 }
 
 function resolveReferenceList(type, value, referenceSets, rowNumber, field, errors) {
@@ -354,6 +436,7 @@ function validateRows(rows, referenceSets) {
   const errors = [];
   const warnings = [];
   const preparedByIdentity = new Map();
+  const createdReferences = [];
   const existingClassIds = new Set(
     referenceSets.classes.map((document) => document.classId?.toLocaleLowerCase()).filter(Boolean)
   );
@@ -406,12 +489,21 @@ function validateRows(rows, referenceSets) {
 
     const track = resolveReference('tracks', trackSelector, referenceSets, row.rowNumber, 'track', errors);
     const subject = resolveReference('subjects', subjectSelector, referenceSets, row.rowNumber, 'subject', errors);
-    const module = moduleSelector
-      ? resolveReference('modules', moduleSelector, referenceSets, row.rowNumber, 'module', errors)
+    let module = moduleSelector && subject
+      ? resolveOrCreateChildReference('modules', moduleSelector, subject._id, referenceSets, row.rowNumber, 'module', errors, createdReferences)
       : null;
-    const topic = topicSelector
-      ? resolveReference('topics', topicSelector, referenceSets, row.rowNumber, 'topic', errors)
-      : null;
+    let topic = null;
+    if (topicSelector && subject) {
+      if (moduleSelector) {
+        topic = module
+          ? resolveOrCreateChildReference('topics', topicSelector, module._id, referenceSets, row.rowNumber, 'topic', errors, createdReferences)
+          : null;
+      } else {
+        const resolvedTopic = resolveTopicWithoutModule(topicSelector, subject, referenceSets, row.rowNumber, errors);
+        topic = resolvedTopic?.topic || null;
+        module = resolvedTopic?.module || null;
+      }
+    }
     const mappedBook = mappedBookSelector
       ? resolveReference('books', mappedBookSelector, referenceSets, row.rowNumber, 'mappedBook', errors)
       : null;
@@ -477,7 +569,15 @@ function validateRows(rows, referenceSets) {
 
     for (const platform of platforms) {
       const platformId = platform?._id || null;
-      const videoIdentity = `video:${normalizedVideoLink}\u0000platform:${platformId || ''}`;
+      const videoIdentity = [
+        `video:${normalizedVideoLink}`,
+        `track:${track._id}`,
+        `platform:${platformId || ''}`,
+        `subject:${subject._id}`,
+        `module:${module?._id || ''}`,
+        `topic:${topic?._id || ''}`,
+        `subTopic:${subTopic?._id || ''}`
+      ].join('\u0000');
       const classIdentity = row.values.classId
         ? `classId:${row.values.classId.toLocaleLowerCase()}`
         : null;
@@ -492,15 +592,21 @@ function validateRows(rows, referenceSets) {
       const byClassId = row.values.classId
         ? referenceSets.classes.filter((item) => item.classId?.toLocaleLowerCase() === row.values.classId.toLocaleLowerCase())
         : [];
-      const byVideoAndPlatform = referenceSets.classes.filter((item) => {
-        if ((platform && item.platformId !== platform._id) || !item.videoLink) return false;
+      const byVideoAndReferences = referenceSets.classes.filter((item) => {
+        if ((item.trackId || null) !== track._id
+          || (item.platformId || null) !== platformId
+          || (item.subjectId || null) !== subject._id
+          || (item.moduleId || null) !== (module?._id || null)
+          || (item.topicId || null) !== (topic?._id || null)
+          || (item.subTopicId || null) !== (subTopic?._id || null)
+          || !item.videoLink) return false;
         try {
           return normalizeUrl(item.videoLink) === normalizedVideoLink;
         } catch {
           return false;
         }
       });
-      const matches = [...new Map([...byClassId, ...byVideoAndPlatform].map((item) => [item._id, item])).values()];
+      const matches = [...new Map([...byClassId, ...byVideoAndReferences].map((item) => [item._id, item])).values()];
       if (matches.length > 1) {
         errors.push(`Row ${row.rowNumber}: videoLink/classId matches multiple onlineClass documents; resolve the duplicates in Sanity first.`);
         continue;
@@ -514,7 +620,9 @@ function validateRows(rows, referenceSets) {
         } while (existingClassIds.has(classId.toLocaleLowerCase()));
       }
       const reservedClassId = classId.toLocaleLowerCase();
-      if (existingClassIds.has(reservedClassId) && existing?.classId?.toLocaleLowerCase() !== reservedClassId) {
+      if (existingClassIds.has(reservedClassId)
+        && existing?.classId?.toLocaleLowerCase() !== reservedClassId
+        && previous?.payload.classId?.toLocaleLowerCase() !== reservedClassId) {
         errors.push(`Row ${row.rowNumber}: classId is already used by another onlineClass.`);
         continue;
       }
@@ -528,7 +636,7 @@ function validateRows(rows, referenceSets) {
           _type: 'slug',
           current: row.values.slug
             ? slugify(row.values.slug)
-            : existing?.slug?.current || slugify(title)
+            : existing?.slug?.current || previous?.payload.slug.current || slugify(title)
         },
         track: { _type: 'reference', _ref: track._id },
         subject: { _type: 'reference', _ref: subject._id },
@@ -546,8 +654,16 @@ function validateRows(rows, referenceSets) {
       if (row.values.imageR2Url) payload.imageR2Url = row.values.imageR2Url;
       if (previous) {
         if (JSON.stringify(previous.payload) !== JSON.stringify(payload)) {
-          errors.push(`Row ${row.rowNumber}: repeated class identity has conflicting class details; keep one consistent row per video and platform.`);
-          continue;
+          const differingFields = Object.keys(payload).filter((key) => (
+            JSON.stringify(previous.payload[key]) !== JSON.stringify(payload[key])
+          ));
+          if (previousByVideo === previous
+            && differingFields.every((field) => field === 'title' || field === 'slug')) {
+            warnings.push(`Warning: Row ${row.rowNumber}: duplicate video/platform has a different title; keeping the first title and merging course pack links.`);
+          } else {
+            errors.push(`Row ${row.rowNumber}: repeated class identity has conflicting fields (${differingFields.join(', ')}); keep one consistent row per video and platform.`);
+            continue;
+          }
         }
         for (const pack of packAssignments.get(platformId)) {
           if (!previous.packs.some((item) => item._id === pack._id)) previous.packs.push(pack);
@@ -567,7 +683,12 @@ function validateRows(rows, referenceSets) {
     }
   }
 
-  return { prepared: [...new Set(preparedByIdentity.values())], errors, warnings };
+  return {
+    prepared: [...new Set(preparedByIdentity.values())],
+    createdReferences: [...new Map(createdReferences.map((document) => [document._id, document])).values()],
+    errors,
+    warnings
+  };
 }
 
 function createClientFor(mode) {
@@ -610,10 +731,12 @@ function mergePackReferences(pack, documentIds) {
   return merged;
 }
 
-async function applyImport(client, prepared, referenceSets) {
+async function applyImport(client, prepared, referenceSets, createdReferences) {
   const transaction = client.transaction();
   const documentIdsByPlan = new Map();
   const newDocuments = [];
+
+  for (const document of createdReferences) transaction.create(document);
 
   for (const plan of prepared) {
     const documentId = plan.existing?._id || `onlineClass-${randomUUID()}`;
@@ -711,7 +834,7 @@ async function main() {
     return;
   }
 
-  const { prepared, errors, warnings } = validateRows(rows, referenceSets);
+  const { prepared, createdReferences, errors, warnings } = validateRows(rows, referenceSets);
   for (const warning of warnings) console.warn(warning);
   if (errors.length > 0) {
     for (const error of errors) console.error(error);
@@ -725,13 +848,13 @@ async function main() {
   const updates = prepared.length - creates;
 
   if (options.mode === 'dry-run') {
-    console.log(`DRY RUN: validated ${rows.length} row(s); would create ${creates} and update ${updates} onlineClass document(s); would check ${packsToUpdate} course pack(s) for reference merges. No writes made.`);
+    console.log(`DRY RUN: validated ${rows.length} row(s); would create ${creates} and update ${updates} onlineClass document(s); would create ${createdReferences.length} missing module/topic reference(s); would check ${packsToUpdate} course pack(s) for reference merges. No writes made.`);
     return;
   }
 
   try {
-    const result = await applyImport(client, prepared, referenceSets);
-    console.log(`Import complete: created ${result.created}, updated ${result.updated} onlineClass document(s); updated ${result.packsChanged} course pack(s).`);
+    const result = await applyImport(client, prepared, referenceSets, createdReferences);
+    console.log(`Import complete: created ${result.created} onlineClass document(s) and ${createdReferences.length} module/topic reference(s), updated ${result.updated} onlineClass document(s); updated ${result.packsChanged} course pack(s).`);
   } catch {
     console.error('Sanity mutation failed. No success is assumed; check Sanity permissions and current document revisions before retrying.');
     process.exitCode = 1;
